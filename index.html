@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0a0f1a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="RAS Tilápia" />
+  <meta name="description" content="Sistema de gerenciamento de piscicultura RAS de tilápia" />
+  <title>RAS Tilápia — Gestão de Piscicultura</title>
+
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <!-- SheetJS para exportar XLSX -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+  <link rel="stylesheet" href="style.css" />
+
+  <!-- PWA manifest inline -->
+  <script>
+    // Registra o service worker inline para funcionamento offline
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        // SW inline via blob
+        const swCode = `
+          const CACHE = 'ras-tilapia-v1';
+          const ASSETS = ['./', './index.html', './style.css', './script.js'];
+          self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS))));
+          self.addEventListener('fetch', e => e.respondWith(caches.match(e.request).then(r => r || fetch(e.request))));
+        `;
+        const blob = new Blob([swCode], { type: 'application/javascript' });
+        const swUrl = URL.createObjectURL(blob);
+        navigator.serviceWorker.register(swUrl).catch(() => {});
+      });
+    }
+  </script>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════
+     HEADER / TOPBAR
+══════════════════════════════════════════════ -->
+<header class="topbar">
+  <div class="topbar-left">
+    <div class="logo-mark">
+      <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+        <path d="M4 20 C8 14 12 10 14 8 C16 10 20 14 24 20" stroke="#00e5c3" stroke-width="2" fill="none" stroke-linecap="round"/>
+        <ellipse cx="14" cy="18" rx="8" ry="5" fill="#00e5c3" opacity="0.15"/>
+        <circle cx="9" cy="16" r="1.2" fill="#00e5c3"/>
+        <circle cx="14" cy="14" r="1.2" fill="#00e5c3"/>
+        <circle cx="19" cy="16" r="1.2" fill="#00e5c3"/>
+      </svg>
+    </div>
+    <div>
+      <span class="topbar-title">RAS Tilápia</span>
+      <span class="topbar-sub">Sistema de Gestão</span>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <button class="btn-icon" id="btnExportMenu" title="Exportar dados">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+    </button>
+    <button class="btn-icon" id="btnImport" title="Importar backup">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+    </button>
+    <input type="file" id="fileImport" accept=".json" style="display:none" />
+  </div>
+</header>
+
+<!-- Menu de exportação (dropdown) -->
+<div class="export-dropdown" id="exportDropdown">
+  <button class="export-item" id="btnExportXLSX">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 9l6 6m0-6l-6 6"/></svg>
+    Exportar Excel (.xlsx)
+  </button>
+  <button class="export-item" id="btnExportCSV">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+    Exportar CSV
+  </button>
+  <button class="export-item" id="btnExportJSON">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14H9V8h2v8zm4 0h-2V8h2v8z"/></svg>
+    Backup JSON
+  </button>
+</div>
+
+<!-- ══════════════════════════════════════════════
+     NAVEGAÇÃO INFERIOR (Mobile-first)
+══════════════════════════════════════════════ -->
+<nav class="bottom-nav" id="bottomNav">
+  <button class="nav-btn active" data-tab="dashboard">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+    <span>Dashboard</span>
+  </button>
+  <button class="nav-btn" data-tab="biometria">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M18.7 8l-5.1 5.2-2.8-2.7L7 14.3"/></svg>
+    <span>Biometria</span>
+  </button>
+  <button class="nav-btn" data-tab="alimentacao">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/><line x1="6" y1="1" x2="6" y2="4"/><line x1="10" y1="1" x2="10" y2="4"/><line x1="14" y1="1" x2="14" y2="4"/></svg>
+    <span>Ração</span>
+  </button>
+  <button class="nav-btn" data-tab="agua">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+    <span>Água</span>
+  </button>
+  <button class="nav-btn" data-tab="mais">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+    <span>Mais</span>
+  </button>
+</nav>
+
+<!-- Sub-nav para "Mais" -->
+<div class="subnav" id="subnavMais" style="display:none">
+  <button class="subnav-btn" data-tab="mortalidade">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+    Mortalidade
+  </button>
+  <button class="subnav-btn" data-tab="purga">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+    Purga
+  </button>
+</div>
+
+<!-- ══════════════════════════════════════════════
+     CONTEÚDO PRINCIPAL
+══════════════════════════════════════════════ -->
+<main class="main-content" id="mainContent">
+
+  <!-- ─────────────────────────────────
+       ABA: DASHBOARD
+  ───────────────────────────────── -->
+  <section class="tab-section active" id="tab-dashboard">
+    <div class="section-header">
+      <h2>Dashboard</h2>
+      <div class="period-selector">
+        <select id="dashboardPeriod">
+          <option value="30">Últimos 30 dias</option>
+          <option value="60">Últimos 60 dias</option>
+          <option value="90">Últimos 90 dias</option>
+          <option value="all">Tudo</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- KPI Cards -->
+    <div class="kpi-grid" id="kpiGrid">
+      <div class="kpi-card">
+        <div class="kpi-icon kpi-fish">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20 C8 14 12 10 14 8 C16 10 20 14 24 20"/><circle cx="9" cy="16" r="1.5" fill="currentColor"/></svg>
+        </div>
+        <div class="kpi-info">
+          <span class="kpi-label">Peixes Vivos</span>
+          <span class="kpi-value" id="kpiPeixes">—</span>
+        </div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-icon kpi-bio">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
+        </div>
+        <div class="kpi-info">
+          <span class="kpi-label">Biomassa Est.</span>
+          <span class="kpi-value" id="kpiBiomassa">—</span>
+          <span class="kpi-unit">kg</span>
+        </div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-icon kpi-mort">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        </div>
+        <div class="kpi-info">
+          <span class="kpi-label">Mortalidade</span>
+          <span class="kpi-value" id="kpiMortalidade">—</span>
+          <span class="kpi-unit">%</span>
+        </div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-icon kpi-fcr">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+        </div>
+        <div class="kpi-info">
+          <span class="kpi-label">FCR</span>
+          <span class="kpi-value" id="kpiFCR">—</span>
+        </div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-icon kpi-racao">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
+        </div>
+        <div class="kpi-info">
+          <span class="kpi-label">Ração Hoje</span>
+          <span class="kpi-value" id="kpiRacao">—</span>
+          <span class="kpi-unit">kg</span>
+        </div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-icon kpi-ph">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+        </div>
+        <div class="kpi-info">
+          <span class="kpi-label">pH Atual</span>
+          <span class="kpi-value" id="kpiPH">—</span>
+        </div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-icon kpi-temp">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>
+        </div>
+        <div class="kpi-info">
+          <span class="kpi-label">Temperatura</span>
+          <span class="kpi-value" id="kpiTemp">—</span>
+          <span class="kpi-unit">°C</span>
+        </div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-icon kpi-amonia">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        </div>
+        <div class="kpi-info">
+          <span class="kpi-label">Amônia</span>
+          <span class="kpi-value" id="kpiAmonia">—</span>
+          <span class="kpi-unit">mg/L</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Gráficos -->
+    <div class="charts-grid">
+      <div class="chart-card chart-wide">
+        <div class="chart-header">
+          <h3>Crescimento da Biomassa</h3>
+          <select id="chartBiomassaMonth" class="chart-select">
+            <option value="all">Todos os meses</option>
+          </select>
+        </div>
+        <div class="chart-wrap"><canvas id="chartBiomassa"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-header"><h3>Qualidade da Água</h3></div>
+        <div class="chart-wrap"><canvas id="chartAgua"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-header"><h3>Consumo de Ração</h3></div>
+        <div class="chart-wrap"><canvas id="chartRacao"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-header"><h3>Mortalidade Acumulada</h3></div>
+        <div class="chart-wrap"><canvas id="chartMortalidade"></canvas></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─────────────────────────────────
+       ABA: BIOMETRIA
+  ───────────────────────────────── -->
+  <section class="tab-section" id="tab-biometria">
+    <div class="section-header">
+      <h2>Biometria</h2>
+      <button class="btn-primary" id="btnAddBiometria">+ Novo Registro</button>
+    </div>
+
+    <div class="form-card hidden" id="formBiometria">
+      <h3 id="formBiometriaTitle">Nova Biometria</h3>
+      <input type="hidden" id="biometriaEditId" />
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Data *</label>
+          <input type="date" id="biometriaData" required />
+        </div>
+        <div class="form-group">
+          <label>Peso Médio (g) *</label>
+          <input type="number" id="biometriaPeso" placeholder="Ex: 350" step="0.1" min="0" required />
+        </div>
+        <div class="form-group">
+          <label>Qtd Amostrada *</label>
+          <input type="number" id="biometriaQtd" placeholder="Ex: 50" min="1" required />
+        </div>
+        <div class="form-group">
+          <label>Qtd Total de Peixes</label>
+          <input type="number" id="biometriaTotal" placeholder="Ex: 5000" min="0" />
+        </div>
+        <div class="form-group form-full">
+          <label>Observações</label>
+          <textarea id="biometriaObs" placeholder="Anotações relevantes..." rows="2"></textarea>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button class="btn-cancel" id="btnCancelBiometria">Cancelar</button>
+        <button class="btn-save" id="btnSaveBiometria">Salvar</button>
+      </div>
+    </div>
+
+    <div class="records-list" id="listBiometria"></div>
+  </section>
+
+  <!-- ─────────────────────────────────
+       ABA: ALIMENTAÇÃO
+  ───────────────────────────────── -->
+  <section class="tab-section" id="tab-alimentacao">
+    <div class="section-header">
+      <h2>Alimentação</h2>
+      <button class="btn-primary" id="btnAddAlimentacao">+ Novo Registro</button>
+    </div>
+
+    <div class="form-card hidden" id="formAlimentacao">
+      <h3 id="formAlimentacaoTitle">Nova Alimentação</h3>
+      <input type="hidden" id="alimentacaoEditId" />
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Data *</label>
+          <input type="date" id="alimentacaoData" required />
+        </div>
+        <div class="form-group">
+          <label>Quantidade (kg) *</label>
+          <input type="number" id="alimentacaoQtd" placeholder="Ex: 12.5" step="0.1" min="0" required />
+        </div>
+        <div class="form-group form-full">
+          <label>Tipo de Ração</label>
+          <input type="text" id="alimentacaoTipo" placeholder="Ex: Extrusada 36% PB, 2mm" />
+        </div>
+        <div class="form-group form-full">
+          <label>Observações</label>
+          <textarea id="alimentacaoObs" placeholder="Anotações relevantes..." rows="2"></textarea>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button class="btn-cancel" id="btnCancelAlimentacao">Cancelar</button>
+        <button class="btn-save" id="btnSaveAlimentacao">Salvar</button>
+      </div>
+    </div>
+
+    <div class="records-list" id="listAlimentacao"></div>
+  </section>
+
+  <!-- ─────────────────────────────────
+       ABA: QUALIDADE DA ÁGUA
+  ───────────────────────────────── -->
+  <section class="tab-section" id="tab-agua">
+    <div class="section-header">
+      <h2>Qualidade da Água</h2>
+      <button class="btn-primary" id="btnAddAgua">+ Novo Registro</button>
+    </div>
+
+    <div class="form-card hidden" id="formAgua">
+      <h3 id="formAguaTitle">Nova Medição</h3>
+      <input type="hidden" id="aguaEditId" />
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Data *</label>
+          <input type="date" id="aguaData" required />
+        </div>
+        <div class="form-group">
+          <label>pH</label>
+          <input type="number" id="aguaPH" placeholder="Ex: 7.2" step="0.01" min="0" max="14" />
+        </div>
+        <div class="form-group">
+          <label>Amônia (mg/L)</label>
+          <input type="number" id="aguaAmonia" placeholder="Ex: 0.25" step="0.01" min="0" />
+        </div>
+        <div class="form-group">
+          <label>Nitrito (mg/L)</label>
+          <input type="number" id="aguaNitrito" placeholder="Ex: 0.10" step="0.01" min="0" />
+        </div>
+        <div class="form-group">
+          <label>Temperatura (°C)</label>
+          <input type="number" id="aguaTemp" placeholder="Ex: 27.5" step="0.1" min="0" />
+        </div>
+        <div class="form-group">
+          <label>O.D. (mg/L)</label>
+          <input type="number" id="aguaOD" placeholder="Ex: 6.5" step="0.1" min="0" />
+        </div>
+        <div class="form-group form-full">
+          <label>Observações</label>
+          <textarea id="aguaObs" placeholder="Anotações relevantes..." rows="2"></textarea>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button class="btn-cancel" id="btnCancelAgua">Cancelar</button>
+        <button class="btn-save" id="btnSaveAgua">Salvar</button>
+      </div>
+    </div>
+
+    <!-- Alertas de qualidade -->
+    <div id="aguaAlertas"></div>
+
+    <div class="records-list" id="listAgua"></div>
+  </section>
+
+  <!-- ─────────────────────────────────
+       ABA: MORTALIDADE
+  ───────────────────────────────── -->
+  <section class="tab-section" id="tab-mortalidade">
+    <div class="section-header">
+      <h2>Mortalidade</h2>
+      <button class="btn-primary" id="btnAddMortalidade">+ Novo Registro</button>
+    </div>
+
+    <div class="form-card hidden" id="formMortalidade">
+      <h3 id="formMortalidadeTitle">Nova Mortalidade</h3>
+      <input type="hidden" id="mortalidadeEditId" />
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Data *</label>
+          <input type="date" id="mortalidadeData" required />
+        </div>
+        <div class="form-group">
+          <label>Quantidade Morta *</label>
+          <input type="number" id="mortalidadeQtd" placeholder="Ex: 15" min="1" required />
+        </div>
+        <div class="form-group form-full">
+          <label>Possível Causa</label>
+          <select id="mortalidadeCausa">
+            <option value="">Selecione...</option>
+            <option value="Doença">Doença</option>
+            <option value="Stress">Stress</option>
+            <option value="Queda de O.D.">Queda de O.D.</option>
+            <option value="Amônia elevada">Amônia elevada</option>
+            <option value="Temperatura">Temperatura adversa</option>
+            <option value="Manejo">Erro de manejo</option>
+            <option value="Natural">Mortalidade natural</option>
+            <option value="Outro">Outro</option>
+          </select>
+        </div>
+        <div class="form-group form-full">
+          <label>Observações</label>
+          <textarea id="mortalidadeObs" placeholder="Anotações relevantes..." rows="2"></textarea>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button class="btn-cancel" id="btnCancelMortalidade">Cancelar</button>
+        <button class="btn-save" id="btnSaveMortalidade">Salvar</button>
+      </div>
+    </div>
+
+    <div class="records-list" id="listMortalidade"></div>
+  </section>
+
+  <!-- ─────────────────────────────────
+       ABA: PURGA
+  ───────────────────────────────── -->
+  <section class="tab-section" id="tab-purga">
+    <div class="section-header">
+      <h2>Purga</h2>
+      <button class="btn-primary" id="btnAddPurga">+ Novo Registro</button>
+    </div>
+
+    <div class="form-card hidden" id="formPurga">
+      <h3 id="formPurgaTitle">Nova Purga</h3>
+      <input type="hidden" id="purgaEditId" />
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Data *</label>
+          <input type="date" id="purgaData" required />
+        </div>
+        <div class="form-group">
+          <label>Baldes Descartados *</label>
+          <input type="number" id="purgaBaldes" placeholder="Ex: 3" min="1" required />
+        </div>
+        <div class="form-group form-full">
+          <label>Observações</label>
+          <textarea id="purgaObs" placeholder="Descrição da purga, volume estimado..." rows="2"></textarea>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button class="btn-cancel" id="btnCancelPurga">Cancelar</button>
+        <button class="btn-save" id="btnSavePurga">Salvar</button>
+      </div>
+    </div>
+
+    <div class="records-list" id="listPurga"></div>
+  </section>
+
+</main>
+
+<!-- Toast notification -->
+<div class="toast" id="toast"></div>
+
+<!-- Modal de confirmação de exclusão -->
+<div class="modal-overlay" id="deleteModal">
+  <div class="modal">
+    <h3>Confirmar exclusão</h3>
+    <p>Deseja realmente excluir este registro? Esta ação não pode ser desfeita.</p>
+    <div class="modal-actions">
+      <button class="btn-cancel" id="btnDeleteCancel">Cancelar</button>
+      <button class="btn-danger" id="btnDeleteConfirm">Excluir</button>
+    </div>
+  </div>
+</div>
+
+<script src="script.js"></script>
+</body>
+</html>
